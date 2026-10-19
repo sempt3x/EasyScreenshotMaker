@@ -1,0 +1,86 @@
+[package]
+name = "easyscreenshot"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Lightweight screenshot capture and annotation tool (Rust + egui)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "easyscreenshot"
+path = "src/main.rs"
+
+[dependencies]
+# UI toolkit (immediate mode): the windows are built in src/ui/*.rs.
+eframe = "0.37"
+# Tessellates the annotation paths for the canvas (egui fills only convex
+# polygons itself).
+lyon_tessellation = "1"
+# Rasterizes the SVG icons (paths only; no text or images in them).
+resvg = { version = "0.48", default-features = false }
+# Views the egui pixel buffer as bytes, so the desktop is captured straight
+# into the memory the overlay uploads.
+bytemuck = { version = "1", features = ["extern_crate_alloc"] }
+# Parent windows for the native dialogs (the editor is a child viewport).
+raw-window-handle = "0.6"
+# Error propagation at the application boundary (main, UI glue).
+anyhow = "1"
+# Typed errors in library modules.
+thiserror = "2"
+# Pixel buffers and decoding/encoding; only the formats we open or save.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp", "tiff"] }
+# Capture timestamps (status bar, later: filename patterns).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# Native open/save dialogs and message boxes. common-controls-v6: custom
+# button labels on Windows (needs the manifest that build.rs embeds).
+rfd = { version = "0.17", features = ["common-controls-v6"] }
+# Clipboard image paste (and copy in M5).
+arboard = "3.6"
+# System-wide capture hotkeys.
+global-hotkey = "0.8"
+# Diagnostics: the GUI app has no console, so logs go to a file.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std", "ansi"] }
+tiny-skia = "0.12"
+ab_glyph = "0.2"
+fontdb = "0.24"
+# Reading layered PSD files (layers and composite); writing is our own (src/psd_file).
+psd = "=0.3.5"
+# The editable shapes stored inside saved PSDs (versioned JSON).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+# Foreground window, DWM frame bounds, overlay placement, cloaking and
+# activation; GDI + DXGI desktop duplication for screen capture; the
+# notification area (tray) icon; the autostart registry entry.
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+# Screen capture of all monitors on macOS/Linux (Windows uses DXGI/GDI directly).
+xcap = "0.9"
+
+
+# Pixel-crunching dependencies (image, tessellation, renderer) are unusably slow
+# unoptimized; optimize them even in debug builds. Our own crate stays debuggable.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = true

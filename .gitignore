@@ -1,0 +1,12 @@
+/target
+*.pdb
+
+# Local tooling and private notes
+/.claude/
+/docs/
+AENDERUNG.md
+AENDERUNGEN.md
+AENDERUNGEN_EGUI.md
+AENDERUNGEN_TABS.md
+/.idea/
+/.mcp.json
