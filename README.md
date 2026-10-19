@@ -1,7 +1,10 @@
 # EasyScreenShot
 
-A lightweight screenshot and annotation tool for Windows, written in Rust with
-[egui](https://github.com/emilk/egui).
+A lightweight screenshot and annotation tool for Windows, written in
+[Rust](https://www.rust-lang.org/) with [egui](https://github.com/emilk/egui).
+
+> This program was written with the help of **Claude Opus 5.5**, Anthropic's
+> AI model, using [Claude Code](https://claude.com/claude-code).
 
 Press `Print`, select an area, mark it up with arrows, text, numbered steps or
 blur, then save it or copy it to the clipboard.
@@ -30,7 +33,14 @@ blur, then save it or copy it to the clipboard.
 
 ## Installation
 
-There are no prebuilt binaries yet, so build it from source.
+### Prebuilt binary
+
+Download the latest `EasyScreenShot-<version>-windows-x64.zip` from the
+[Releases](https://github.com/sempt3x/EasyScreenshotMaker/releases) page,
+unpack it and start `easyscreenshot.exe`. The archive also contains the
+license files.
+
+### Build from source
 
 Requirements:
 
@@ -39,8 +49,8 @@ Requirements:
   (`x86_64-pc-windows-msvc`, which needs the Visual Studio Build Tools)
 
 ```sh
-git clone https://github.com/sempt3x/EasyScreenShot.git
-cd EasyScreenShot
+git clone https://github.com/sempt3x/EasyScreenshotMaker.git
+cd EasyScreenshotMaker
 cargo build --release
 ```
 
@@ -87,6 +97,18 @@ Settings and the log file (`app.log`) are stored in `%APPDATA%\EasyScreenShot`.
 ```sh
 cargo run            # debug build
 cargo test           # unit and integration tests
+```
+
+### Releases
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). Pushing
+a version tag builds the Windows binary, packs it together with `LICENSE`,
+`THIRD-PARTY-LICENSES.md` and `README.md` into a zip and publishes it as a
+GitHub release:
+
+```sh
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
 The UI code lives in `src/ui/`; everything else (editor model, capture,
