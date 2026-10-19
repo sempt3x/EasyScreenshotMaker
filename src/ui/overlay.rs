@@ -3,8 +3,13 @@
 //! The overlay is a borderless, always-on-top viewport covering the whole
 //! virtual desktop. It is created hidden at startup and reused for every
 //! capture: showing an existing native window is far cheaper than creating
-//! a window and its GPU surface each time, and it is placed over the
-//! desktop right away, so a capture needs no resize before its first frame.
+//! a window and its GPU surface each time. Between captures it shrinks to a
+//! single pixel: a surface the size of the virtual desktop (swap chain plus
+//! multisampling buffer) holds hundreds of megabytes, which on integrated
+//! graphics is system RAM. A capture resizes it before its first frame.
+//! (After the first capture the graphics driver may keep that memory for
+//! reuse; only destroying the window would return it, at about 150 ms more
+//! latency per capture.)
 //!
 //! A re-shown window would briefly display its last frame (the previous
 //! screenshot), so the overlay is shown *cloaked* and revealed once it has
@@ -180,6 +185,7 @@ impl RegionOverlay {
         if let Some(hwnd) = self.hwnd {
             // Hidden at once; the viewport follows with the next frame.
             platform::set_cloaked(hwnd, true);
+            shrink(hwnd);
         }
         let previous = self.previous_foreground.take();
         if refocus {
@@ -211,12 +217,8 @@ impl RegionOverlay {
         if self.hwnd.is_none() {
             self.hwnd = platform::find_thread_window(TITLE);
             if let Some(hwnd) = self.hwnd {
-                // Placed over the desktop while still hidden (warm-up), so the
-                // first capture shows at the right size right away.
                 platform::disable_window_transitions(hwnd);
-                if let Some(desktop) = platform::virtual_screen() {
-                    platform::place_topmost(hwnd, desktop);
-                }
+                shrink(hwnd);
                 if let Some(session) = &self.session {
                     platform::set_cloaked(hwnd, true);
                     platform::place_topmost(hwnd, area_of(&session.frozen.frame));
@@ -282,6 +284,13 @@ impl RegionOverlay {
 /// The desktop area a frame covers.
 fn area_of<B>(frame: &DesktopFrame<B>) -> IRect {
     IRect::new(frame.origin.x, frame.origin.y, frame.width, frame.height)
+}
+
+/// Shrinks the (cloaked) overlay to one pixel between captures, so its GPU
+/// surface no longer holds a desktop-sized frame.
+fn shrink(hwnd: isize) {
+    let origin = platform::virtual_screen().map_or((0, 0), |desktop| (desktop.x, desktop.y));
+    platform::place_topmost(hwnd, IRect::new(origin.0, origin.1, 1, 1));
 }
 
 /// Draws the frozen desktop and the selection, and handles the input.

@@ -42,6 +42,7 @@ pub fn run(initial_file: Option<PathBuf>, start_in_tray: bool) -> anyhow::Result
         multisampling: 4,
         // Ctrl+C/V/X are shortcuts of the app (see `keys`).
         clipboard_shortcuts: false,
+        wgpu_options: wgpu_options(),
         ..Default::default()
     };
     eframe::run_native(
@@ -50,4 +51,21 @@ pub fn run(initial_file: Option<PathBuf>, start_in_tray: bool) -> anyhow::Result
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, initial_file, start_in_tray)))),
     )
     .map_err(|err| anyhow::anyhow!("{err}"))
+}
+
+/// The renderer setup. On Windows only Direct3D 12: wgpu would otherwise
+/// also probe Vulkan, and some Intel Vulkan drivers (igvk64.dll) crash the
+/// process while doing so. `WGPU_BACKEND` still overrides this.
+fn wgpu_options() -> eframe::WgpuConfiguration {
+    use eframe::egui_wgpu::{WgpuSetup, WgpuSetupCreateNew};
+    use eframe::wgpu;
+
+    let mut setup = WgpuSetupCreateNew::without_display_handle();
+    if cfg!(windows) && wgpu::Backends::from_env().is_none() {
+        setup.instance_descriptor.backends = wgpu::Backends::DX12;
+    }
+    eframe::WgpuConfiguration {
+        wgpu_setup: WgpuSetup::CreateNew(setup),
+        ..Default::default()
+    }
 }
