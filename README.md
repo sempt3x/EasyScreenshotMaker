@@ -1,4 +1,15 @@
-# EasyScreenShotMaker
+<p align="center">
+  <img src="assets/logo.svg" alt="EasyScreenShotMaker logo" width="128" height="128">
+</p>
+
+<h1 align="center"><b>EasyScreenShotMaker</b></h1>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <a href="https://github.com/sempt3x/EasyScreenshotMaker/releases"><img src="https://img.shields.io/github/v/release/sempt3x/EasyScreenshotMaker" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Platform: Windows">
+  <img src="https://img.shields.io/badge/rust-1.85%2B-orange.svg" alt="Rust 1.85+">
+</p>
 
 A lightweight screenshot and annotation tool for Windows, written in
 [Rust](https://www.rust-lang.org/) with [egui](https://github.com/emilk/egui).
