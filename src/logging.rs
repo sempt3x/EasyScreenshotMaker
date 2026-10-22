@@ -1,7 +1,7 @@
 //! File logging and crash reporting.
 //!
 //! The app has no console window, so diagnostics go to `app.log` in the
-//! per-user data directory (`%APPDATA%\EasyScreenShot` on Windows). The file
+//! per-user data directory (`%APPDATA%\EasyScreenShotMaker` on Windows). The file
 //! is rotated at startup once it exceeds [`MAX_LOG_SIZE`]; one previous
 //! generation is kept as `app.old.log`.
 //!
@@ -10,12 +10,15 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use tracing_subscriber::EnvFilter;
 
 /// Application directory name below the platform data directory.
-const APP_DIR: &str = "EasyScreenShot";
+const APP_DIR: &str = "EasyScreenShotMaker";
+/// The directory's name before the app was renamed (moved on start-up).
+const OLD_APP_DIR: &str = "EasyScreenShot";
 /// Log file size that triggers rotation at startup.
 const MAX_LOG_SIZE: u64 = 2 * 1024 * 1024;
 /// Environment variable with the log filter.
@@ -23,8 +26,25 @@ const FILTER_ENV: &str = "EASYSCREENSHOT_LOG";
 /// Filter used when [`FILTER_ENV`] is unset or invalid.
 const DEFAULT_FILTER: &str = "info";
 
-/// Per-user directory for logs (and later settings).
+/// Per-user directory for logs, settings and the saved tabs.
 pub fn data_dir() -> PathBuf {
+    base_dir().join(APP_DIR)
+}
+
+/// Per-user directory for data that must stay on this computer: on Windows
+/// `%LOCALAPPDATA%`, which (unlike `%APPDATA%`) is not copied to the server
+/// with a roaming profile. Elsewhere the same as [`data_dir`].
+pub fn local_data_dir() -> PathBuf {
+    let local = if cfg!(windows) {
+        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+    } else {
+        None
+    };
+    local.map_or_else(data_dir, |base| base.join(APP_DIR))
+}
+
+/// The platform's per-user data directory.
+fn base_dir() -> PathBuf {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
@@ -32,7 +52,17 @@ pub fn data_dir() -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|home| Path::new(&home).join(".local/state")))
     };
-    base.unwrap_or_else(std::env::temp_dir).join(APP_DIR)
+    base.unwrap_or_else(std::env::temp_dir)
+}
+
+/// Moves the data directory of the app's old name to the new one, so the
+/// settings and saved tabs are kept (once; never over an existing one).
+fn migrate_data_dir() {
+    let (old, new) = (base_dir().join(OLD_APP_DIR), data_dir());
+    if old.is_dir() && !new.exists() {
+        // A failed move just starts with default settings.
+        let _ = fs::rename(old, new);
+    }
 }
 
 /// Path of the current log file.
@@ -45,6 +75,7 @@ pub fn log_path() -> PathBuf {
 /// panic hook still shows a dialog).
 pub fn init() -> Option<PathBuf> {
     install_panic_hook();
+    migrate_data_dir();
     let path = log_path();
     let file = open_log_file(&path).ok()?;
     let filter =
@@ -70,6 +101,15 @@ fn open_log_file(path: &Path) -> std::io::Result<File> {
     OpenOptions::new().create(true).append(true).open(path)
 }
 
+/// Set by [`expect_crash`].
+static CRASH_EXPECTED: AtomicBool = AtomicBool::new(false);
+
+/// Panics from now on are expected and handled by the caller (the app
+/// restarts itself): they are logged, but no dialog is shown.
+pub fn expect_crash() {
+    CRASH_EXPECTED.store(true, Ordering::SeqCst);
+}
+
 /// Logs panics with a backtrace and tells the user where to find the details;
 /// without a console a panic would otherwise vanish silently.
 fn install_panic_hook() {
@@ -89,8 +129,11 @@ fn install_panic_hook() {
         let backtrace = std::backtrace::Backtrace::force_capture();
         tracing::error!("panic in thread '{thread}'{location}: {message}\n{backtrace}");
 
+        if CRASH_EXPECTED.load(Ordering::SeqCst) {
+            return;
+        }
         show_error_dialog(&format!(
-            "EasyScreenShot encountered an unexpected error and may need to close.\n\n\
+            "EasyScreenShotMaker encountered an unexpected error and may need to close.\n\n\
              {message}{location}\n\nDetails were written to:\n{}",
             log_path().display()
         ));
@@ -108,7 +151,7 @@ pub fn show_error_dialog(text: &str) {
         .spawn(move || {
             rfd::MessageDialog::new()
                 .set_level(rfd::MessageLevel::Error)
-                .set_title("EasyScreenShot")
+                .set_title("EasyScreenShotMaker")
                 .set_description(text)
                 .set_buttons(rfd::MessageButtons::Ok)
                 .show();

@@ -1,4 +1,4 @@
-# EasyScreenShot
+# EasyScreenShotMaker
 
 A lightweight screenshot and annotation tool for Windows, written in
 [Rust](https://www.rust-lang.org/) with [egui](https://github.com/emilk/egui).
@@ -35,7 +35,7 @@ blur, then save it or copy it to the clipboard.
 
 ### Prebuilt binary
 
-Download the latest `EasyScreenShot-<version>-windows-x64.zip` from the
+Download the latest `EasyScreenShotMaker-<version>-windows-x64.zip` from the
 [Releases](https://github.com/sempt3x/EasyScreenshotMaker/releases) page,
 unpack it and start `easyscreenshot.exe`. The archive also contains the
 license files.
@@ -90,7 +90,9 @@ Hold `Shift` while drawing for squares, circles and 45° lines. The tooltips in
 the toolbar show every shortcut, and all of them can be changed under
 Settings → Keyboard shortcuts.
 
-Settings and the log file (`app.log`) are stored in `%APPDATA%\EasyScreenShot`.
+Settings and the log file (`app.log`) are stored in `%APPDATA%\EasyScreenShotMaker`. The open tabs kept across restarts are stored in
+`%LOCALAPPDATA%\EasyScreenShotMaker\session`, so they do not travel with a
+roaming profile.
 
 ## Development
 
@@ -117,7 +119,7 @@ without a window.
 
 ## License
 
-EasyScreenShot is released under the [MIT License](LICENSE).
+EasyScreenShotMaker is released under the [MIT License](LICENSE).
 
 It uses many open-source libraries; their licenses are listed in
 [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).

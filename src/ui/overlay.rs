@@ -33,7 +33,7 @@ use crate::geometry::{IPoint, IRect};
 use crate::platform;
 
 /// Title of the overlay window (also used to find its native handle).
-const TITLE: &str = "EasyScreenShot – select a region";
+const TITLE: &str = "EasyScreenShotMaker – select a region";
 /// Pixels shown in the magnifier (square, the pointer's pixel in the middle).
 const ZOOM_SOURCE: i32 = 15;
 

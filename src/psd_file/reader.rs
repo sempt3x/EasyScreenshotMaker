@@ -5,6 +5,7 @@
 //! native data block is read here, since the crate does not expose unknown
 //! image resources.
 
+use std::borrow::Cow;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use image::{imageops, RgbaImage};
@@ -67,9 +68,10 @@ pub struct PsdContent {
 pub fn read_psd(bytes: &[u8]) -> Result<PsdContent, ReadError> {
     let header = Header::parse(bytes)?;
     let native = native_block(bytes).map(NativeData::from_json);
+    let parsed = without_slices(bytes);
     // The crate may panic (index out of bounds and the like) on damaged or
     // unusual files instead of returning an error: contain that here.
-    let psd = catch_unwind(AssertUnwindSafe(|| psd::Psd::from_bytes(bytes)))
+    let psd = catch_unwind(AssertUnwindSafe(|| psd::Psd::from_bytes(&parsed)))
         .map_err(|_| ReadError::Corrupt("the file could not be parsed".into()))?
         .map_err(|e| ReadError::Corrupt(e.to_string()))?;
     let (width, height) = (psd.width(), psd.height());
@@ -156,6 +158,13 @@ fn read_layers(psd: &psd::Psd) -> Vec<ReadLayer> {
 
 const COLOR_MODE_RGB: u16 = 3;
 
+/// Largest document read, in pixels: one RGBA buffer of it is 512 MiB, the
+/// image crate's default allocation limit for the other formats. The PSD
+/// crate allocates document-sized buffers without any limit, so a file
+/// claiming a huge size would exhaust the memory, which aborts the process
+/// (`catch_unwind` cannot contain that).
+const MAX_PIXELS: u64 = 512 * 1024 * 1024 / 4;
+
 /// The fields of the file header we check.
 struct Header {
     depth: u16,
@@ -175,6 +184,17 @@ impl Header {
             1 => {}
             2 => return Err(ReadError::Unsupported("large document format (PSB)".into())),
             v => return Err(ReadError::Unsupported(format!("version {v}"))),
+        }
+        let u32_at =
+            |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+        let (height, width) = (u32_at(14), u32_at(18));
+        if width == 0 || height == 0 {
+            return Err(ReadError::Corrupt(format!("size {width} × {height}")));
+        }
+        if u64::from(width) * u64::from(height) > MAX_PIXELS {
+            return Err(ReadError::Unsupported(format!(
+                "too large ({width} × {height} pixels)"
+            )));
         }
         Ok(Self {
             depth: u16_at(22),
@@ -198,16 +218,57 @@ impl Header {
     }
 }
 
+/// Image resource ID of slices, the only resource the crate parses.
+const SLICES_ID: u16 = 1050;
+
+/// `bytes` with the slices resources renamed to an ID the crate ignores.
+/// Their content holds counts the crate reserves memory for unchecked, so
+/// a damaged or crafted file would exhaust the memory and abort the process;
+/// the app does not use slices. Every "8BIM" + ID pattern in the resource
+/// section is renamed, not only those at block boundaries, so a parse that
+/// differs from the crate's cannot leave one behind.
+fn without_slices(bytes: &[u8]) -> Cow<'_, [u8]> {
+    let Some(section) = resource_section(bytes) else {
+        return Cow::Borrowed(bytes);
+    };
+    let mut pattern = *b"8BIM\0\0";
+    pattern[4..].copy_from_slice(&SLICES_ID.to_be_bytes());
+    let found: Vec<usize> = bytes[section.clone()]
+        .windows(pattern.len())
+        .enumerate()
+        .filter(|(_, w)| *w == pattern)
+        .map(|(i, _)| section.start + i + 4)
+        .collect();
+    if found.is_empty() {
+        return Cow::Borrowed(bytes);
+    }
+    let mut copy = bytes.to_vec();
+    for at in found {
+        // Plug-in range, like the app's own block; the crate skips it.
+        copy[at..at + 2].copy_from_slice(&4999u16.to_be_bytes());
+    }
+    Cow::Owned(copy)
+}
+
+/// Byte range of the image resource blocks (after the section's length),
+/// clamped to the file.
+fn resource_section(bytes: &[u8]) -> Option<std::ops::Range<usize>> {
+    let u32_at = |i: usize| -> Option<usize> {
+        Some(u32::from_be_bytes(bytes.get(i..i + 4)?.try_into().ok()?) as usize)
+    };
+    // Header (26 bytes), then the color mode data section.
+    let resources_at = 26usize.checked_add(4)?.checked_add(u32_at(26)?)?;
+    let len = u32_at(resources_at)?;
+    let start = resources_at + 4;
+    Some(start..start.saturating_add(len).min(bytes.len()))
+}
+
 /// The content of the app's resource block, if present.
 fn native_block(bytes: &[u8]) -> Option<&[u8]> {
     let u32_at = |i: usize| -> Option<usize> {
         Some(u32::from_be_bytes(bytes.get(i..i + 4)?.try_into().ok()?) as usize)
     };
-    // Header (26 bytes), then the color mode data section.
-    let resources_at = 26 + 4 + u32_at(26)?;
-    let section_len = u32_at(resources_at)?;
-    let mut i = resources_at + 4;
-    let end = (i + section_len).min(bytes.len());
+    let std::ops::Range { start: mut i, end } = resource_section(bytes)?;
     // The smallest block: signature (4), ID (2), empty name (2), size (4).
     while i + 12 <= end {
         if bytes.get(i..i + 4)? != b"8BIM" {
@@ -221,7 +282,11 @@ fn native_block(bytes: &[u8]) -> Option<&[u8]> {
         j += j % 2;
         let size = u32_at(j)?;
         let data = bytes.get(j + 4..j + 4 + size)?;
-        if id == native::RESOURCE_ID && name == native::RESOURCE_NAME.as_bytes() {
+        if id == native::RESOURCE_ID
+            && [native::RESOURCE_NAME, native::OLD_NAME]
+                .iter()
+                .any(|known| name == known.as_bytes())
+        {
             return Some(data);
         }
         // The data is padded to an even length.

@@ -17,6 +17,7 @@ use super::document::Document;
 use super::geom::{snap_45, square_corner, Point, Rect};
 use super::history::{Command, History};
 use super::layers::{self, LayerMove};
+use super::packed::PackedImage;
 use super::shape::{resize_rect, Handle, LayerMeta, Shape, ShapeId, ShapeKind, TEXT_PADDING};
 use super::smooth;
 use super::style::{Color, Font, Style};
@@ -926,6 +927,18 @@ impl Editor {
     /// The document.
     pub fn document(&self) -> &Document {
         &self.doc
+    }
+
+    /// Stores the compressed copy of the base image (see
+    /// [`Document::image_to_pack`]).
+    pub fn set_packed_image(&mut self, revision: u64, packed: PackedImage) {
+        self.doc.set_packed_image(revision, packed);
+    }
+
+    /// Gives up the base image's raw pixels while the tab is in the
+    /// background (see [`Document::release_pixels`]).
+    pub fn release_image_pixels(&mut self) -> bool {
+        self.doc.release_pixels()
     }
 
     /// Selected shapes, in selection order.

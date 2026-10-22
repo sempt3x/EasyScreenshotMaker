@@ -7,8 +7,8 @@
 
 use super::geom::{Point, Rect};
 use super::shape::{
-    bubble_tail_base, cross_diagonals, step_radius, ArrowHead, BubbleSide, LayerImage, Shape, ShapeKind,
-    TEXT_PADDING,
+    bubble_tail_base, cross_diagonals, step_radius, ArrowHead, BubbleSide, LayerImage, Shape,
+    ShapeKind, TEXT_PADDING,
 };
 use super::smooth;
 use super::style::{Color, Font};

@@ -29,9 +29,10 @@ use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_UNSPECIFIED,
 };
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, IDXGIAdapter1, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication,
-    IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET,
-    DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT, DXGI_OUTDUPL_FRAME_INFO,
+    CreateDXGIFactory1, IDXGIAdapter1, IDXGIDevice3, IDXGIFactory1, IDXGIOutput1,
+    IDXGIOutputDuplication, IDXGIResource, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_DEVICE_REMOVED,
+    DXGI_ERROR_DEVICE_RESET, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_UNSUPPORTED, DXGI_ERROR_WAIT_TIMEOUT,
+    DXGI_OUTDUPL_FRAME_INFO,
 };
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
@@ -146,10 +147,13 @@ impl Backend {
                     self.health.succeeded();
                     let grabbed = start.elapsed();
                     let result = compose_outputs(&outputs, alloc);
+                    let count = outputs.len();
+                    drop(outputs);
+                    dxgi.trim();
                     tracing::info!(
                         target: "latency",
                         "DXGI: {} output(s) read in {:.1} ms, composed in {:.1} ms",
-                        outputs.len(),
+                        count,
                         grabbed.as_secs_f64() * 1000.0,
                         (start.elapsed() - grabbed).as_secs_f64() * 1000.0
                     );
@@ -260,6 +264,24 @@ impl Dxgi {
             return Err(DXGI_ERROR_NOT_FOUND.into());
         }
         Ok(Self { adapters })
+    }
+
+    /// Lets the drivers release what they keep for reuse after a capture:
+    /// the CPU-readable copies of all monitors, tens of megabytes of system
+    /// memory (Microsoft recommends `Trim` whenever an app goes idle).
+    fn trim(&self) {
+        for adapter in &self.adapters {
+            // SAFETY: the context and device are live; no capture is running
+            // (the backend sits behind the capturer's mutex).
+            unsafe {
+                adapter.context.ClearState();
+                adapter.context.Flush();
+            }
+            if let Ok(device) = adapter.device.cast::<IDXGIDevice3>() {
+                // SAFETY: as above.
+                unsafe { device.Trim() };
+            }
+        }
     }
 
     /// Reads one frame from every monitor in `layout` (see [`platform::monitors`]).

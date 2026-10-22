@@ -1,4 +1,4 @@
-//! EasyScreenShot: a lightweight screenshot capture and annotation tool.
+//! EasyScreenShotMaker: a lightweight screenshot capture and annotation tool.
 //!
 //! The crate is split into UI-independent modules (capture, document model,
 //! image import) and the [`ui`] module, which glues them to the egui windows.

@@ -50,6 +50,8 @@ psd = "=0.3.5"
 # The editable shapes stored inside saved PSDs (versioned JSON).
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Background tabs keep their image compressed in memory (fast, pure Rust).
+lz4_flex = { version = "0.14", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dependencies]
 # Foreground window, DWM frame bounds, overlay placement, cloaking and

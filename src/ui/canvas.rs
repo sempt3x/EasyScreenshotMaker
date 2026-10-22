@@ -9,8 +9,12 @@
 //! rebuilt when the shape changes, so dragging one shape re-tessellates
 //! one shape. Opaque shapes are drawn as vector meshes (sharp at any zoom);
 //! translucent ones are rasterized like on export, as egui cannot apply an
-//! opacity to a group of overlapping triangles.
+//! opacity to a group of overlapping triangles. The meshes get a feathered
+//! edge one physical pixel wide (as egui does for its own shapes), so they
+//! are smooth without multisampling, whose buffers would cost a lot of
+//! memory for the desktop-sized overlay.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use eframe::egui::{
@@ -206,7 +210,7 @@ enum Item {
         fill: Option<(LyonPath, Color32)>,
         stroke: Option<(LyonPath, Color32, f32, bool)>,
         /// Tessellation and the zoom bucket it was made for.
-        mesh: Option<(f32, Arc<Mesh>)>,
+        mesh: Option<(f32, Arc<Feathered>)>,
     },
     /// Pixels over an image rectangle (text, image layers, patches,
     /// translucent shapes); `tint` carries the shape's opacity.
@@ -472,16 +476,34 @@ fn paint_item(painter: &egui::Painter, item: &mut Item, origin: Pos2, scale: f32
                     Arc::new(tessellate(fill.as_ref(), stroke.as_ref(), bucket)),
                 ));
             }
-            let Some((_, mesh)) = mesh else {
+            let Some((_, feathered)) = mesh else {
                 return;
             };
-            let mut shown = Mesh::clone(mesh);
+            let mut shown = Mesh::clone(&feathered.mesh);
             for vertex in &mut shown.vertices {
                 vertex.pos = origin + vertex.pos.to_vec2() * scale;
+            }
+            // The fringe one physical pixel wide, whatever the zoom, centered
+            // on the outline (as egui does), so the shape keeps its size.
+            let half = 0.5 / painter.ctx().pixels_per_point();
+            for &(index, normal) in &feathered.inner {
+                shown.vertices[index as usize].pos -= normal * half;
+            }
+            for &(index, normal) in &feathered.outer {
+                shown.vertices[index as usize].pos += normal * half;
             }
             painter.add(EguiShape::mesh(shown));
         }
     }
+}
+
+/// A tessellated shape with a feathered edge: the outline's vertices
+/// (`inner`) and their transparent copies (`outer`), with the outward
+/// direction in which they are moved apart by one physical pixel when painted.
+struct Feathered {
+    mesh: Mesh,
+    inner: Vec<(u32, Vec2)>,
+    outer: Vec<(u32, Vec2)>,
 }
 
 /// Fill and stroke as triangles in image coordinates, fine enough for a
@@ -490,16 +512,20 @@ fn tessellate(
     fill: Option<&(LyonPath, Color32)>,
     stroke: Option<&(LyonPath, Color32, f32, bool)>,
     bucket: f32,
-) -> Mesh {
+) -> Feathered {
     let tolerance = 0.15 / bucket;
     let mut mesh = Mesh::default();
+    let mut inner = Vec::new();
+    let mut outer = Vec::new();
     let mut append = |buffers: VertexBuffers<[f32; 2], u32>, color: Color32| {
         let base = mesh.vertices.len() as u32;
         for [x, y] in buffers.vertices {
             mesh.colored_vertex(pos2(x, y), color);
         }
+        let first = mesh.indices.len();
         mesh.indices
             .extend(buffers.indices.into_iter().map(|i| i + base));
+        add_fringe(&mut mesh, &mut inner, &mut outer, first);
     };
     if let Some((path, color)) = fill {
         let mut buffers = VertexBuffers::new();
@@ -534,7 +560,68 @@ fn tessellate(
             append(buffers, *color);
         }
     }
-    mesh
+    Feathered { mesh, inner, outer }
+}
+
+/// Adds a fringe along the outline of the triangles from index `first` on:
+/// for every edge that only one triangle has, a strip from the edge (its
+/// color) to a transparent copy of it, moved outwards when painted.
+fn add_fringe(
+    mesh: &mut Mesh,
+    inner: &mut Vec<(u32, Vec2)>,
+    outer: &mut Vec<(u32, Vec2)>,
+    first: usize,
+) {
+    // Edge (lower, higher index) -> how many triangles have it, and the
+    // third vertex of the last one.
+    let mut edges: HashMap<(u32, u32), (u32, u32)> = HashMap::new();
+    for triangle in mesh.indices[first..].chunks_exact(3) {
+        for k in 0..3 {
+            let (a, b, c) = (triangle[k], triangle[(k + 1) % 3], triangle[(k + 2) % 3]);
+            let entry = edges.entry((a.min(b), a.max(b))).or_insert((0, c));
+            entry.0 += 1;
+            entry.1 = c;
+        }
+    }
+    let pos = |i: u32| mesh.vertices[i as usize].pos;
+    // Outline edges with their outward normals, summed per vertex.
+    let mut boundary = Vec::new();
+    let mut normals: HashMap<u32, Vec2> = HashMap::new();
+    for (&(a, b), &(count, c)) in &edges {
+        if count != 1 {
+            continue;
+        }
+        let (pa, pb) = (pos(a), pos(b));
+        let mut normal = vec2(pb.y - pa.y, pa.x - pb.x).normalized();
+        if !normal.is_finite() {
+            continue;
+        }
+        if normal.dot(pos(c) - pa) > 0.0 {
+            normal = -normal;
+        }
+        boundary.push((a, b));
+        *normals.entry(a).or_insert(Vec2::ZERO) += normal;
+        *normals.entry(b).or_insert(Vec2::ZERO) += normal;
+    }
+    let mut copies: HashMap<u32, u32> = HashMap::with_capacity(normals.len());
+    for (&vertex, &sum) in &normals {
+        let normal = sum.normalized();
+        if !normal.is_finite() {
+            continue;
+        }
+        let copy = mesh.vertices.len() as u32;
+        let at = mesh.vertices[vertex as usize].pos;
+        mesh.colored_vertex(at, Color32::TRANSPARENT);
+        inner.push((vertex, normal));
+        outer.push((copy, normal));
+        copies.insert(vertex, copy);
+    }
+    for (a, b) in boundary {
+        let (Some(&a2), Some(&b2)) = (copies.get(&a), copies.get(&b)) else {
+            continue;
+        };
+        mesh.indices.extend([a, b, b2, a, b2, a2]);
+    }
 }
 
 /// A vector path as a lyon path.
@@ -914,8 +1001,34 @@ mod tests {
             Some(&(path.clone(), Color32::RED)),
             Some(&(path, Color32::BLACK, 2.0, false)),
             1.0,
-        );
+        )
+        .mesh;
         assert!(!mesh.indices.is_empty() && mesh.indices.len() % 3 == 0);
         assert!(mesh.vertices.iter().any(|v| v.color == Color32::RED));
+    }
+
+    #[test]
+    fn a_square_gets_a_fringe_along_its_outline() {
+        let square = [
+            Point::new(0.0, 0.0),
+            Point::new(10.0, 0.0),
+            Point::new(10.0, 10.0),
+            Point::new(0.0, 10.0),
+        ];
+        let path = lyon_path(&VectorPath::polyline(&square, true));
+        let Feathered { mesh, inner, outer } = tessellate(Some(&(path, Color32::RED)), None, 1.0);
+        assert_eq!(inner.len(), 4);
+        // One transparent copy per corner, pointing away from the center.
+        assert_eq!(outer.len(), 4);
+        for &(index, normal) in &outer {
+            let vertex = mesh.vertices[index as usize];
+            assert_eq!(vertex.color, Color32::TRANSPARENT);
+            assert!(
+                normal.dot(vertex.pos - pos2(5.0, 5.0)) > 0.0,
+                "points outwards"
+            );
+        }
+        // Two fill triangles plus two per outline edge.
+        assert_eq!(mesh.indices.len(), 3 * (2 + 2 * 4));
     }
 }

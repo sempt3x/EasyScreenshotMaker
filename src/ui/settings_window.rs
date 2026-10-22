@@ -159,14 +159,12 @@ impl SettingsDialog {
         self.keymap = Keymap::new(overrides);
     }
 
-    /// Draws the window; returns how it was left.
+    /// Draws the window as a modal over the editor; returns how it was left.
     pub fn show(&mut self, ctx: &egui::Context, icons: &mut Icons) -> Outcome {
-        let mut outcome = Outcome::Open;
-        // The keyboard handler takes Esc while recording, so it only
-        // reaches the window when it means "close".
-        if self.recording.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if self.escape_pressed(ctx) {
             return Outcome::Cancel;
         }
+        let mut outcome = Outcome::Open;
         // Clicks on the backdrop are ignored: they would throw away the changes.
         egui::Modal::new(Id::unique("settings")).show(ctx, |ui| {
             ui.set_width(WIDTH);
@@ -189,58 +187,80 @@ impl SettingsDialog {
                 });
             });
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                for (page, name) in [
-                    (Page::General, "General"),
-                    (Page::Shortcuts, "Keyboard shortcuts"),
-                ] {
-                    if ui
-                        .selectable_label(self.page == page, RichText::new(name).size(14.0))
-                        .clicked()
-                    {
-                        self.page = page;
-                        self.recording = None;
-                    }
-                }
-            });
-            ui.separator();
-            match self.page {
-                Page::General => self.general_page(ui),
-                Page::Shortcuts => self.shortcuts_page(ui),
-            }
-            ui.separator();
-            ui.horizontal(|ui| {
-                if self.page == Page::Shortcuts
-                    && ui
-                        .add_enabled(
-                            !self.keymap.overrides().is_empty(),
-                            egui::Button::new("Reset all shortcuts"),
-                        )
-                        .on_hover_text("Back to the default shortcuts.")
-                        .clicked()
-                {
-                    self.keymap = Keymap::new(Vec::new());
-                    self.recording = None;
-                    self.message =
-                        Some(("All shortcuts are back to their defaults.".into(), false));
-                }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui
-                        .add(egui::Button::new("OK").min_size(vec2(80.0, 26.0)))
-                        .clicked()
-                    {
-                        outcome = Outcome::Save;
-                    }
-                    if ui
-                        .add(egui::Button::new("Cancel").min_size(vec2(80.0, 26.0)))
-                        .clicked()
-                    {
-                        outcome = Outcome::Cancel;
-                    }
-                });
-            });
+            self.contents(ui, &mut outcome);
         });
         outcome
+    }
+
+    /// Draws the window's content into `ui` (a window of its own, opened
+    /// from the tray icon; its title bar has the close button).
+    pub fn show_in(&mut self, ui: &mut egui::Ui) -> Outcome {
+        if self.escape_pressed(ui.ctx()) {
+            return Outcome::Cancel;
+        }
+        let mut outcome = Outcome::Open;
+        ui.set_width(WIDTH);
+        self.contents(ui, &mut outcome);
+        outcome
+    }
+
+    /// The keyboard handler takes Esc while recording, so it only reaches
+    /// the window when it means "close".
+    fn escape_pressed(&self, ctx: &egui::Context) -> bool {
+        self.recording.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+    }
+
+    /// The pages and the buttons below them.
+    fn contents(&mut self, ui: &mut egui::Ui, outcome: &mut Outcome) {
+        ui.horizontal(|ui| {
+            for (page, name) in [
+                (Page::General, "General"),
+                (Page::Shortcuts, "Keyboard shortcuts"),
+            ] {
+                if ui
+                    .selectable_label(self.page == page, RichText::new(name).size(14.0))
+                    .clicked()
+                {
+                    self.page = page;
+                    self.recording = None;
+                }
+            }
+        });
+        ui.separator();
+        match self.page {
+            Page::General => self.general_page(ui),
+            Page::Shortcuts => self.shortcuts_page(ui),
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            if self.page == Page::Shortcuts
+                && ui
+                    .add_enabled(
+                        !self.keymap.overrides().is_empty(),
+                        egui::Button::new("Reset all shortcuts"),
+                    )
+                    .on_hover_text("Back to the default shortcuts.")
+                    .clicked()
+            {
+                self.keymap = Keymap::new(Vec::new());
+                self.recording = None;
+                self.message = Some(("All shortcuts are back to their defaults.".into(), false));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui
+                    .add(egui::Button::new("OK").min_size(vec2(80.0, 26.0)))
+                    .clicked()
+                {
+                    *outcome = Outcome::Save;
+                }
+                if ui
+                    .add(egui::Button::new("Cancel").min_size(vec2(80.0, 26.0)))
+                    .clicked()
+                {
+                    *outcome = Outcome::Cancel;
+                }
+            });
+        });
     }
 
     fn general_page(&mut self, ui: &mut egui::Ui) {
@@ -257,7 +277,7 @@ impl SettingsDialog {
             autostart::is_supported(),
             egui::Checkbox::new(
                 &mut self.autostart,
-                "Start EasyScreenShot with Windows (in the notification area)",
+                "Start EasyScreenShotMaker with Windows (in the notification area)",
             ),
         );
         ui.checkbox(
@@ -372,7 +392,8 @@ impl SettingsDialog {
                                         1 => String::new(),
                                         n => format!("  +{}", n - 1),
                                     };
-                                    RichText::new(format!("{}{more}", chords[0].label())).monospace()
+                                    RichText::new(format!("{}{more}", chords[0].label()))
+                                        .monospace()
                                 };
                                 let mut button =
                                     egui::Button::new(label).min_size(vec2(CHORD_WIDTH, 22.0));
@@ -382,8 +403,12 @@ impl SettingsDialog {
                                 let tip = if recording {
                                     "Press the new keys; Esc cancels.".to_string()
                                 } else if chords.len() > 1 {
-                                    let all: Vec<String> = chords.iter().map(Chord::label).collect();
-                                    format!("{}\nClick to record a new shortcut (replaces all).", all.join(" / "))
+                                    let all: Vec<String> =
+                                        chords.iter().map(Chord::label).collect();
+                                    format!(
+                                        "{}\nClick to record a new shortcut (replaces all).",
+                                        all.join(" / ")
+                                    )
                                 } else {
                                     "Click to record a new shortcut.".to_string()
                                 };

@@ -21,16 +21,18 @@ use crate::editor::{
 /// Image resource ID of the block (plug-in range 4000–4999).
 pub const RESOURCE_ID: u16 = 4000;
 /// Name of the resource block (identifies it with the ID).
-pub const RESOURCE_NAME: &str = "EasyScreenShot";
+pub const RESOURCE_NAME: &str = "EasyScreenShotMaker";
+/// [`RESOURCE_NAME`] and [`APP`] in files saved before the app was renamed.
+pub const OLD_NAME: &str = "EasyScreenShot";
 /// Current format version.
 pub const VERSION: u32 = 1;
 /// Value of [`NativeData::app`].
-const APP: &str = "EasyScreenShot";
+const APP: &str = "EasyScreenShotMaker";
 
 /// Everything needed to restore the editable document.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NativeData {
-    /// Always "EasyScreenShot".
+    /// Always "EasyScreenShotMaker".
     pub app: String,
     /// Format version (see [`VERSION`]).
     pub version: u32,
@@ -185,10 +187,10 @@ impl LayerFingerprint {
 #[derive(Debug, thiserror::Error)]
 pub enum NativeError {
     /// Not JSON of this format.
-    #[error("the EasyScreenShot data in this PSD is damaged: {0}")]
+    #[error("the EasyScreenShotMaker data in this PSD is damaged: {0}")]
     Invalid(String),
     /// Written by a newer version of the app.
-    #[error("this PSD was saved by a newer EasyScreenShot (data version {0}); its layers are opened instead")]
+    #[error("this PSD was saved by a newer EasyScreenShotMaker (data version {0}); its layers are opened instead")]
     TooNew(u32),
 }
 
@@ -223,7 +225,7 @@ impl NativeData {
         }
         let header: Header =
             serde_json::from_slice(bytes).map_err(|e| NativeError::Invalid(e.to_string()))?;
-        if header.app != APP {
+        if header.app != APP && header.app != OLD_NAME {
             return Err(NativeError::Invalid(format!(
                 "unknown application \"{}\"",
                 header.app

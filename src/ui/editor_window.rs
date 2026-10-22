@@ -128,10 +128,13 @@ impl App {
     /// Keyboard shortcuts. Runs before the widgets, so a used key does not
     /// reach them (egui would move the focus on Tab, for example).
     fn keyboard(&mut self, ui: &mut egui::Ui) {
-        if self
-            .settings_dialog
-            .as_ref()
-            .is_some_and(|d| d.recording.is_some())
+        // The settings in a window of their own handle their keys there.
+        let settings_modal = self.settings_dialog.is_some() && !self.settings_alone;
+        if settings_modal
+            && self
+                .settings_dialog
+                .as_ref()
+                .is_some_and(|d| d.recording.is_some())
         {
             self.record_shortcut(ui);
             return;
@@ -170,7 +173,7 @@ impl App {
                 }
             }
             // The settings window: no shortcuts behind it (Esc closes it).
-            if self.settings_dialog.is_some() {
+            if settings_modal {
                 continue;
             }
             let Some(chord) = keys::chord(*key, *modifiers) else {
@@ -204,7 +207,7 @@ impl App {
 
     /// The settings window records a shortcut: the first key press is the
     /// new shortcut (Esc cancels), and no key reaches anything else.
-    fn record_shortcut(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn record_shortcut(&mut self, ui: &mut egui::Ui) {
         let events = ui.input(|i| i.events.clone());
         let Some(dialog) = self.settings_dialog.as_mut() else {
             return;
@@ -746,7 +749,8 @@ impl App {
             self.paint_drop_hover(&painter, rect);
             return;
         };
-        let [w, h] = tab.image.size();
+        let image = tab.shown_image(&ctx).clone();
+        let [w, h] = image.size();
         let geometry = Geometry {
             rect,
             image: vec2(w as f32, h as f32),
@@ -769,7 +773,7 @@ impl App {
         let view = tab.view;
         let image_rect = geometry.image_rect(&view);
         let scale = geometry.scale(view.zoom);
-        canvas::paint_image(&painter, &tab.image, image_rect, scale);
+        canvas::paint_image(&painter, &image, image_rect, scale);
         // Annotations are clipped to the image like the exported result.
         let clipped = painter.with_clip_rect(rect.intersect(image_rect));
         tab.canvas.paint(&clipped, image_rect.min, scale, view.zoom);
@@ -1020,7 +1024,7 @@ impl App {
                     let (rect, _) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::hover());
                     self.icons
                         .paint(ui, Icon::Capture, rect, theme::foreground(ui.visuals()));
-                    ui.label(RichText::new("EasyScreenShot").size(22.0).strong());
+                    ui.label(RichText::new("EasyScreenShotMaker").size(22.0).strong());
                 });
                 ui.add_space(6.0);
                 ui.label(format!("Version {}", env!("CARGO_PKG_VERSION")));

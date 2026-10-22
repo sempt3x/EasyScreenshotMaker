@@ -1,6 +1,6 @@
 //! Icon in the notification area (next to the clock) while the editor is
 //! closed to it: left click opens the editor, right click shows a menu
-//! with "Close".
+//! with "Settings" and "Close".
 //!
 //! On Windows the icon belongs to a hidden window on its own thread with its
 //! own message loop, so the context menu works independently of the UI
@@ -11,6 +11,8 @@
 pub enum TrayEvent {
     /// Left click: show the editor again.
     Open,
+    /// "Settings" in the context menu: show the settings window.
+    Settings,
     /// "Close" in the context menu: quit the application.
     Quit,
     /// Windows is shutting down or the user logs off: the process ends
@@ -77,12 +79,12 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreateIcon, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon,
-        DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW,
-        GetSystemMetrics, PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW,
-        SendMessageW, SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON, MF_STRING,
-        MSG, SM_CXSMICON, TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-        WINDOW_EX_STYLE, WM_APP, WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION, WM_RBUTTONUP,
-        WNDCLASSW, WS_OVERLAPPED,
+        DestroyMenu, DestroyWindow, DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics,
+        PostMessageW, PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SendMessageW,
+        SetForegroundWindow, TrackPopupMenu, TranslateMessage, HICON, MF_STRING, MSG, SM_CXSMICON,
+        TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, WINDOW_EX_STYLE, WM_APP,
+        WM_CLOSE, WM_DESTROY, WM_ENDSESSION, WM_LBUTTONUP, WM_NULL, WM_QUERYENDSESSION,
+        WM_RBUTTONUP, WNDCLASSW, WS_OVERLAPPED,
     };
 
     use super::TrayEvent;
@@ -91,8 +93,9 @@ mod imp {
     const WM_TRAY: u32 = WM_APP + 1;
     /// Sent by [`Tray::set_visible`]; `wparam` 1 shows, 0 removes the icon.
     const WM_SET_VISIBLE: u32 = WM_APP + 2;
-    /// Menu command id of "Close".
-    const CMD_CLOSE: usize = 1;
+    /// Menu command ids of "Settings" and "Close".
+    const CMD_SETTINGS: usize = 1;
+    const CMD_CLOSE: usize = 2;
     /// How long the end of the Windows session waits for the app.
     const END_SESSION_TIMEOUT: Duration = Duration::from_secs(8);
 
@@ -222,7 +225,7 @@ mod imp {
         }
         // SAFETY: module handle of this executable.
         let instance: HINSTANCE = unsafe { GetModuleHandleW(None) }.ok()?.into();
-        let class = w!("EasyScreenShot tray");
+        let class = w!("EasyScreenShotMaker tray");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(window_proc),
             hInstance: instance,
@@ -326,15 +329,16 @@ mod imp {
         });
     }
 
-    /// The context menu at the pointer; `true` if "Close" was chosen.
-    fn context_menu(window: HWND) -> bool {
+    /// The context menu at the pointer; the chosen entry, if any.
+    fn context_menu(window: HWND) -> Option<TrayEvent> {
         // SAFETY: menu calls on a menu owned by this function; the window is
         // this thread's. The foreground window and the trailing WM_NULL make
         // the menu close when the user clicks elsewhere (documented quirk).
         unsafe {
             let Ok(menu) = CreatePopupMenu() else {
-                return false;
+                return None;
             };
+            let _ = AppendMenuW(menu, MF_STRING, CMD_SETTINGS, w!("Settings"));
             let _ = AppendMenuW(menu, MF_STRING, CMD_CLOSE, w!("Close"));
             let mut pos = POINT::default();
             let _ = GetCursorPos(&mut pos);
@@ -350,7 +354,11 @@ mod imp {
             );
             let _ = PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0));
             let _ = DestroyMenu(menu);
-            command.0 as usize == CMD_CLOSE
+            match command.0 as usize {
+                CMD_SETTINGS => Some(TrayEvent::Settings),
+                CMD_CLOSE => Some(TrayEvent::Quit),
+                _ => None,
+            }
         }
     }
 
@@ -365,7 +373,11 @@ mod imp {
                 // Default (version 0) callback: the mouse message is in lparam.
                 match lparam.0 as u32 {
                     WM_LBUTTONUP => emit(TrayEvent::Open),
-                    WM_RBUTTONUP if context_menu(window) => emit(TrayEvent::Quit),
+                    WM_RBUTTONUP => {
+                        if let Some(event) = context_menu(window) {
+                            emit(event);
+                        }
+                    }
                     _ => {}
                 }
                 LRESULT(0)

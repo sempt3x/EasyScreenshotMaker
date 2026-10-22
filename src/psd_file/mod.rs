@@ -363,6 +363,66 @@ mod tests {
     }
 
     #[test]
+    fn files_saved_under_the_old_app_name_stay_editable() {
+        let doc = sample_document(120, 90);
+        let mut psd = document_to_psd(&doc);
+        let resource = &mut psd.resources[0];
+        let mut data = NativeData::from_json(&resource.data).expect("native data");
+        data.app = native::OLD_NAME.to_owned();
+        resource.name = native::OLD_NAME.to_owned();
+        resource.data = data.to_json();
+        let bytes = writer::encode(&psd).expect("encode");
+        let content = read_psd(&bytes).expect("read");
+        let native = content
+            .native
+            .as_ref()
+            .expect("found")
+            .as_ref()
+            .expect("valid");
+        assert_eq!(native.shapes.len(), doc.shapes().len());
+    }
+
+    #[test]
+    fn oversized_documents_are_refused_before_parsing() {
+        let mut bytes = encode_document(&sample_document(4, 4)).expect("encode");
+        // Height and width in the header: 30000 × 30000.
+        bytes[14..18].copy_from_slice(&30_000u32.to_be_bytes());
+        bytes[18..22].copy_from_slice(&30_000u32.to_be_bytes());
+        assert!(matches!(read_psd(&bytes), Err(ReadError::Unsupported(_))));
+        bytes[14..18].copy_from_slice(&0u32.to_be_bytes());
+        assert!(matches!(read_psd(&bytes), Err(ReadError::Corrupt(_))));
+    }
+
+    #[test]
+    fn slices_resources_with_huge_counts_are_not_parsed() {
+        // A version 7 slices resource whose descriptor claims 2^32 - 1
+        // fields: the crate would reserve memory for all of them and abort.
+        let mut data = Vec::new();
+        data.extend_from_slice(&7i32.to_be_bytes()); // version
+        data.extend_from_slice(&16i32.to_be_bytes()); // descriptor version
+        data.extend_from_slice(&0u32.to_be_bytes()); // empty name
+        data.extend_from_slice(&0u32.to_be_bytes()); // class ID: 4-byte key
+        data.extend_from_slice(b"null");
+        data.extend_from_slice(&u32::MAX.to_be_bytes()); // field count
+        let doc = sample_document(30, 20);
+        let mut psd = document_to_psd(&doc);
+        psd.resources.insert(
+            0,
+            writer::Resource {
+                id: 1050,
+                name: String::new(),
+                data,
+            },
+        );
+        let content = read_psd(&writer::encode(&psd).expect("encode")).expect("read");
+        assert_eq!((content.width, content.height), (30, 20));
+        assert!(
+            matches!(content.native, Some(Ok(_))),
+            "own block still found"
+        );
+    }
+
+    #[test]
     fn psd_round_trip_restores_editable_shapes() {
         let doc = rich_document();
         let bytes = encode_document(&doc).expect("encode");

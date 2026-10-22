@@ -1,6 +1,6 @@
 # Third-Party Licenses
 
-EasyScreenShot itself is licensed under the MIT License (see `Cargo.toml`).
+EasyScreenShotMaker itself is licensed under the MIT License (see `Cargo.toml`).
 
 This file lists every third-party component that is compiled into the
 Windows release binary (`easyscreenshot.exe`), followed by the components
@@ -11,7 +11,7 @@ that are only used while building it, and the full license texts.
 - License texts are taken from the published crate sources. Identical texts
   are printed once, with the list of crates that use them.
 - Where a crate is offered under a choice of licenses ("A OR B"), the license
-  marked in the texts section below is the one EasyScreenShot uses; all of the
+  marked in the texts section below is the one EasyScreenShotMaker uses; all of the
   alternatives are listed in the tables.
 - ¹ The crate does not ship a license file; the standard text of its declared
   license is used (for MIT with the authors from the crate manifest).

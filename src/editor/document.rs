@@ -9,6 +9,7 @@ use chrono::{DateTime, Local};
 use image::RgbaImage;
 
 use super::geom::Point;
+use super::packed::{BaseImage, PackedImage};
 use super::shape::{Shape, ShapeId, ShapeKind};
 use crate::capture::{CaptureMode, CapturedImage};
 
@@ -51,8 +52,9 @@ impl DocumentSource {
 /// Modify it through [`super::Command`]s so every change is undoable.
 #[derive(Debug, Clone)]
 pub struct Document {
-    /// Shared, so background work (obfuscation patches) can read it without a copy.
-    image: Arc<RgbaImage>,
+    /// Shared, so background work (obfuscation patches) can read it without
+    /// a copy; compressed while the tab is in the background.
+    image: BaseImage,
     source: DocumentSource,
     timestamp: DateTime<Local>,
     pub(super) shapes: Vec<Shape>,
@@ -67,7 +69,7 @@ impl Document {
     /// Creates a document from an image, stamped with the given time.
     pub fn new(image: RgbaImage, source: DocumentSource, timestamp: DateTime<Local>) -> Self {
         Self {
-            image: Arc::new(image),
+            image: BaseImage::new(image),
             source,
             timestamp,
             shapes: Vec::new(),
@@ -178,7 +180,8 @@ impl Document {
     /// Replaces the base image, returning the previous one.
     pub(super) fn swap_image(&mut self, image: RgbaImage) -> RgbaImage {
         self.image_revision += 1;
-        let previous = std::mem::replace(&mut self.image, Arc::new(image));
+        let previous = std::mem::replace(&mut self.image, BaseImage::new(image));
+        let previous = previous.shared().clone();
         // Copied only if a background job still reads the old image.
         Arc::try_unwrap(previous).unwrap_or_else(|shared| (*shared).clone())
     }
@@ -214,14 +217,15 @@ impl Document {
         )
     }
 
-    /// The base raster image.
+    /// The base raster image (unpacked first if it was packed, see
+    /// [`Self::release_pixels`]).
     pub fn image(&self) -> &RgbaImage {
-        &self.image
+        self.image.shared()
     }
 
     /// The base raster image, shared (for use on other threads).
     pub fn shared_image(&self) -> Arc<RgbaImage> {
-        self.image.clone()
+        self.image.shared().clone()
     }
 
     /// Image width in pixels.
@@ -232,6 +236,33 @@ impl Document {
     /// Image height in pixels.
     pub fn height(&self) -> u32 {
         self.image.height()
+    }
+
+    /// The pixels to compress before they can be released (`None` if they
+    /// are packed already or not in memory), with the image revision they
+    /// belong to.
+    pub fn image_to_pack(&self) -> Option<(u64, Arc<RgbaImage>)> {
+        Some((self.image_revision, self.image.to_pack()?))
+    }
+
+    /// Stores the compressed copy made from [`Self::image_to_pack`] (ignored
+    /// if the image was replaced meanwhile).
+    pub fn set_packed_image(&mut self, revision: u64, packed: PackedImage) {
+        if revision == self.image_revision {
+            self.image.set_packed(packed);
+        }
+    }
+
+    /// Gives up the raw pixels of the base image, keeping only its
+    /// compressed copy (the next access unpacks it). Returns whether they
+    /// are released, which needs a packed copy.
+    pub fn release_pixels(&mut self) -> bool {
+        self.image.release_pixels()
+    }
+
+    /// Whether the raw pixels of the base image are in memory.
+    pub fn has_pixels(&self) -> bool {
+        self.image.has_pixels()
     }
 
     /// Origin of the image.

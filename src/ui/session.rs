@@ -1,11 +1,11 @@
 //! The open tabs across restarts: on quit (and when the editor goes to the
-//! tray) every tab is written to `session/` in the data directory as a PSD
+//! tray) every tab is written to `session/` in the local data directory as a PSD
 //! with the app's editable shapes, plus `session.json` with titles, files
 //! and the active tab; the next start opens them again. The undo history is
 //! not kept.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 
 use chrono::Local;
 use serde::{Deserialize, Serialize};
@@ -97,8 +97,25 @@ impl Source {
     }
 }
 
+/// The saved tabs, in the local data directory: they hold the unobfuscated
+/// images (the blur/pixelate areas stay editable), which must not travel
+/// with a roaming profile.
 fn dir() -> PathBuf {
-    crate::logging::data_dir().join("session")
+    let dir = crate::logging::local_data_dir().join("session");
+    static MIGRATE: Once = Once::new();
+    MIGRATE.call_once(|| {
+        let old = crate::logging::data_dir().join("session");
+        if old != dir && old.is_dir() && !dir.exists() {
+            let moved = dir
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::rename(&old, &dir));
+            if let Err(err) = moved {
+                tracing::warn!("cannot move the saved tabs to {}: {err}", dir.display());
+            }
+        }
+    });
+    dir
 }
 
 /// Replaces the saved session with `tabs` (`active`: index of the shown tab).

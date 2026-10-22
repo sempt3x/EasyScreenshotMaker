@@ -6,6 +6,7 @@ mod document;
 pub mod geom;
 mod history;
 mod layers;
+mod packed;
 mod shape;
 pub mod smooth;
 mod style;
@@ -19,6 +20,7 @@ pub use controller::{
 pub use document::{Document, DocumentSource};
 pub use history::{Command, History, TransformState};
 pub use layers::LayerMove;
+pub use packed::PackedImage;
 pub use shape::{
     bubble_tail_base, step_radius, ArrowHead, BubbleSide, Handle, LayerImage, LayerMeta, Shape,
     ShapeId, ShapeKind, TEXT_PADDING,

@@ -24,6 +24,13 @@ pub fn is_enabled() -> bool {
     }
 }
 
+/// Renames an entry made under the app's old name, so it still shows as
+/// switched on (and is not left behind). Call once at start-up.
+pub fn migrate() {
+    #[cfg(windows)]
+    imp::migrate();
+}
+
 /// Adds or removes the autostart entry.
 pub fn set_enabled(enabled: bool) -> std::io::Result<()> {
     #[cfg(windows)]
@@ -50,7 +57,9 @@ mod imp {
     };
 
     const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-    const VALUE: PCWSTR = w!("EasyScreenShot");
+    const VALUE: PCWSTR = w!("EasyScreenShotMaker");
+    /// The value's name before the app was renamed.
+    const OLD_VALUE: PCWSTR = w!("EasyScreenShot");
 
     fn check(err: WIN32_ERROR) -> io::Result<()> {
         if err.is_ok() {
@@ -85,9 +94,14 @@ mod imp {
 
         /// The value's text, `None` if it does not exist.
         fn read(&self) -> io::Result<Option<String>> {
+            self.read_value(VALUE)
+        }
+
+        /// The text of value `name`, `None` if it does not exist.
+        fn read_value(&self, name: PCWSTR) -> io::Result<Option<String>> {
             let mut size = 0u32;
             // SAFETY: size query only.
-            let err = unsafe { RegQueryValueExW(self.0, VALUE, None, None, None, Some(&mut size)) };
+            let err = unsafe { RegQueryValueExW(self.0, name, None, None, None, Some(&mut size)) };
             if err == ERROR_FILE_NOT_FOUND {
                 return Ok(None);
             }
@@ -97,7 +111,7 @@ mod imp {
             check(unsafe {
                 RegQueryValueExW(
                     self.0,
-                    VALUE,
+                    name,
                     None,
                     None,
                     Some(data.as_mut_ptr().cast()),
@@ -126,6 +140,22 @@ mod imp {
     /// The command the entry runs.
     fn command() -> io::Result<String> {
         Ok(format!("\"{}\" {}", exe()?.display(), super::FLAG))
+    }
+
+    pub fn migrate() {
+        let Ok(key) = RunKey::open() else {
+            return;
+        };
+        if !matches!(key.read_value(OLD_VALUE), Ok(Some(_))) {
+            return;
+        }
+        if let Err(err) = set_enabled(true) {
+            tracing::warn!("cannot rename the autostart entry: {err}");
+            return;
+        }
+        // SAFETY: valid key and value name.
+        let _ = unsafe { RegDeleteValueW(key.0, OLD_VALUE) };
+        tracing::info!("autostart entry renamed");
     }
 
     pub fn is_enabled() -> bool {

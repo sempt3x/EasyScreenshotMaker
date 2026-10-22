@@ -976,6 +976,7 @@ dependencies = [
  "global-hotkey",
  "image",
  "lyon_tessellation",
+ "lz4_flex",
  "psd",
  "raw-window-handle",
  "resvg",
@@ -2260,6 +2261,12 @@ dependencies = [
  "lyon_path",
  "num-traits",
 ]
+
+[[package]]
+name = "lz4_flex"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ecbdfe44b1bd960b68170b417450a628c43f7cf56bb3c5317e61cb230ee7f226"
 
 [[package]]
 name = "matchers"

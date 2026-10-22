@@ -2,9 +2,12 @@
 //! editing state (history, selection), canvas cache, view and file.
 
 use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+use eframe::egui;
 
 use super::canvas::{CanvasCache, View, ViewRequest};
-use super::textures::TiledImage;
+use super::textures::{self, TiledImage};
 use crate::editor::{DocumentSource, Editor};
 
 /// One open document.
@@ -18,9 +21,15 @@ pub struct Tab {
     pub editor: Editor,
     /// What the canvas draws for `editor` (tessellated shapes, textures).
     pub canvas: CanvasCache,
-    /// The base image as the canvas shows it, and the image revision it shows.
-    pub image: TiledImage,
+    /// The base image as the canvas shows it, and the image revision it
+    /// shows. Released while the tab is in the background (see
+    /// [`Self::shown_image`]).
+    pub image: Option<TiledImage>,
     pub image_revision: u64,
+    /// Since when the tab is in the background (`None` while it is shown).
+    pub background_since: Option<Instant>,
+    /// Its base image is being compressed on a worker thread.
+    pub packing: bool,
     /// Zoom and scroll position (kept while other tabs are shown).
     pub view: View,
     /// A view change to apply when the canvas is drawn next (it needs the
@@ -48,11 +57,21 @@ impl Tab {
             saved_revision: editor.history_revision(),
             editor,
             canvas,
-            image,
+            image: Some(image),
+            background_since: None,
+            packing: false,
             view: View::default(),
             view_request: Some(ViewRequest::Reset),
             save_path: None,
         }
+    }
+
+    /// The base image's textures, uploaded again if they were released.
+    pub fn shown_image(&mut self, ctx: &egui::Context) -> &TiledImage {
+        let doc = self.editor.document();
+        self.image.get_or_insert_with(|| {
+            TiledImage::new(ctx, "document", doc.image(), textures::PIXELATED)
+        })
     }
 
     /// Whether the document has changes that are not saved. An undo back to
@@ -193,6 +212,11 @@ impl Tabs {
     /// The open tabs, in tab bar order.
     pub fn iter(&self) -> impl Iterator<Item = &Tab> {
         self.tabs.iter()
+    }
+
+    /// The open tabs, mutable.
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Tab> {
+        self.tabs.iter_mut()
     }
 }
 

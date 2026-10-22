@@ -38,15 +38,15 @@ use crate::capture::{CaptureClock, CaptureError, CaptureMode, CapturedImage, Cap
 use crate::editor::geom::Point;
 use crate::editor::{
     Color, Document, DocumentSource, DragOut, Editor, Font, ImageTransform, Key, LayerClick,
-    LayerMove, Modifiers, ObfuscateMode, PipetteTarget, ShapeId, ShapeKind, Style, ToolDefaults,
-    ToolKind, TEXT_PADDING,
+    LayerMove, Modifiers, ObfuscateMode, PackedImage, PipetteTarget, ShapeId, ShapeKind, Style,
+    ToolDefaults, ToolKind, TEXT_PADDING,
 };
 use crate::export;
 use crate::import::{self, ClipboardImage};
 use crate::keymap::{self, Chord, Command, KeyCode, Keymap};
 use crate::platform;
-use crate::platform::hotkeys::{self, Hotkeys, Trigger};
 use crate::platform::autostart;
+use crate::platform::hotkeys::{self, Hotkeys, Trigger};
 use crate::platform::tray::{self, TrayEvent, TrayIcon};
 use crate::psd_file::{self, OpenedPsd, PsdContent};
 use crate::render::{self, FontMeasure};
@@ -69,14 +69,21 @@ const DRAG_HOVER: Duration = Duration::from_millis(500);
 const FLASH: Duration = Duration::from_secs(2);
 /// The start-up card closes by itself after this time.
 const SPLASH: Duration = Duration::from_secs(6);
+/// A tab this long in the background gives up its raw pixels and textures
+/// (keeping its image compressed); while the editor is in the tray, every
+/// tab does so at once.
+const PACK_DELAY: Duration = Duration::from_secs(3);
 /// Canvas overlay text while content from another tab can be dropped.
 pub const DROP_LAYER_TEXT: &str = "Drop to insert as a new layer";
 /// Canvas overlay text while a file is dragged over the window.
 pub const DROP_FILE_TEXT: &str = "Drop image to open";
 
 /// Window titles; they also find the native windows.
-pub const EDITOR_TITLE: &str = "EasyScreenShot";
-pub const HOST_TITLE: &str = "EasyScreenShot host";
+pub const EDITOR_TITLE: &str = "EasyScreenShotMaker";
+pub const HOST_TITLE: &str = "EasyScreenShotMaker host";
+const SETTINGS_TITLE: &str = "EasyScreenShotMaker Settings";
+/// Width of the separate settings window (the content plus margins).
+const SETTINGS_WIDTH: f32 = 616.0;
 
 /// Work for the UI thread, sent from workers and OS callbacks.
 type Task = Box<dyn FnOnce(&mut App) + Send>;
@@ -263,6 +270,12 @@ pub struct App {
     host_hwnd: Option<isize>,
     /// Bring the editor to the front then (after it was shown again).
     focus_editor_at: Option<Instant>,
+    /// The settings window is a window of its own (opened from the tray
+    /// icon while the editor is hidden) instead of a modal in the editor.
+    pub(super) settings_alone: bool,
+    settings_hwnd: Option<isize>,
+    /// Bring the separate settings window to the front.
+    focus_settings: bool,
     /// The window icon (the capture icon in the accent color), made once.
     window_icon: Option<Arc<egui::IconData>>,
 }
@@ -274,8 +287,12 @@ impl App {
         cc: &eframe::CreationContext<'_>,
         initial_file: Option<PathBuf>,
         start_in_tray: bool,
+        recovered: bool,
     ) -> Self {
         let ctx = cc.egui_ctx.clone();
+        if let Some(render_state) = &cc.wgpu_render_state {
+            super::gpu::watch(&render_state.device);
+        }
         theme::apply(&ctx);
         let (tx, tasks) = channel();
         let sender = UiSender {
@@ -343,6 +360,9 @@ impl App {
             editor_hwnd: None,
             host_hwnd: None,
             focus_editor_at: None,
+            settings_alone: false,
+            settings_hwnd: None,
+            focus_settings: false,
             window_icon: icons::window_icon(64, theme::ACCENT).map(Arc::new),
         };
         app.warm_up_capture();
@@ -356,7 +376,10 @@ impl App {
                 app.about = None;
             }
         }
-        if app.settings.restore_tabs {
+        if recovered {
+            tracing::info!("started again after the graphics device was lost");
+        }
+        if app.settings.restore_tabs || recovered {
             app.restore_session();
         }
         if let Some(path) = initial_file {
@@ -468,7 +491,7 @@ impl App {
     }
 
     /// Creates the (hidden) tray icon: a left click opens the editor, its
-    /// menu quits the app.
+    /// menu opens the settings or quits the app.
     fn create_tray(&mut self) {
         let sender = self.sender.clone();
         self.tray = TrayIcon::new(
@@ -477,6 +500,7 @@ impl App {
             move |event| {
                 sender.send(move |app| match event {
                     TrayEvent::Open => app.present_editor(),
+                    TrayEvent::Settings => app.settings_from_tray(),
                     TrayEvent::Quit => app.quit(),
                     TrayEvent::EndSession => {
                         app.save_session();
@@ -505,10 +529,16 @@ impl App {
         platform::hide_window(hwnd);
         self.editor_visible = false;
         self.in_tray = true;
+        // A frame to pack the tabs (see `pack_background_tabs`).
+        self.ctx.request_repaint_of(ViewportId::ROOT);
         // The app may not be quit through the menu (shutdown, crash).
         if self.settings.restore_tabs {
             let (tabs, active) = self.session_snapshot();
-            self.spawn_worker("save-session", move || session::save(&tabs, active), |_, ()| {});
+            self.spawn_worker(
+                "save-session",
+                move || session::save(&tabs, active),
+                |_, ()| {},
+            );
         }
     }
 
@@ -551,10 +581,15 @@ impl App {
     /// Opens the tabs saved at the last quit (in the background).
     fn restore_session(&mut self) {
         let ctx = self.ctx.clone();
+        let restore_tabs = self.settings.restore_tabs;
         self.spawn_worker(
             "restore-session",
             move || {
                 let (tabs, active) = session::load();
+                // Saved only for the restart after a lost graphics device.
+                if !restore_tabs {
+                    session::clear();
+                }
                 let tabs: Vec<_> = tabs
                     .into_iter()
                     .map(|t| {
@@ -605,6 +640,73 @@ impl App {
             "Reopened {count} image{} from the last session",
             if count == 1 { "" } else { "s" }
         ));
+    }
+
+    /// Lets tabs in the background give up their raw pixels and textures:
+    /// their image is compressed on a worker first, then the pixels are
+    /// released (unpacked again when the tab is shown, see [`Tab::shown_image`]).
+    fn pack_background_tabs(&mut self) {
+        let now = Instant::now();
+        let active = self.tabs.active_index();
+        let in_tray = self.in_tray;
+        let mut jobs = Vec::new();
+        let mut next_check: Option<Instant> = None;
+        for (index, tab) in self.tabs.iter_mut().enumerate() {
+            if !in_tray && Some(index) == active {
+                tab.background_since = None;
+                continue;
+            }
+            let since = *tab.background_since.get_or_insert(now);
+            if !in_tray && now < since + PACK_DELAY {
+                let at = since + PACK_DELAY;
+                next_check = Some(next_check.map_or(at, |t| t.min(at)));
+                continue;
+            }
+            tab.image = None;
+            if tab.packing || !tab.editor.document().has_pixels() {
+                continue;
+            }
+            if !tab.editor.release_image_pixels() {
+                if let Some((revision, pixels)) = tab.editor.document().image_to_pack() {
+                    tab.packing = true;
+                    jobs.push((tab.id, revision, pixels));
+                }
+            }
+        }
+        if let Some(at) = next_check {
+            self.ctx.request_repaint_after(at - now);
+        }
+        for (tab_id, revision, pixels) in jobs {
+            self.spawn_worker_with_recovery(
+                "pack-image",
+                move || {
+                    let start = Instant::now();
+                    let packed = PackedImage::new(&pixels);
+                    tracing::info!(
+                        "packed {}x{} tab image: {:.1} MB -> {:.1} MB in {:.1} ms",
+                        pixels.width(),
+                        pixels.height(),
+                        pixels.as_raw().len() as f64 / 1e6,
+                        packed.compressed_size() as f64 / 1e6,
+                        start.elapsed().as_secs_f64() * 1000.0
+                    );
+                    packed
+                },
+                move |app, packed| {
+                    if let Some(tab) = app.tabs.by_id_mut(tab_id) {
+                        tab.packing = false;
+                        tab.editor.set_packed_image(revision, packed);
+                    }
+                    // The next frame releases the pixels (if still in the background).
+                    app.ctx.request_repaint_of(ViewportId::ROOT);
+                },
+                move |app| {
+                    if let Some(tab) = app.tabs.by_id_mut(tab_id) {
+                        tab.packing = false;
+                    }
+                },
+            );
+        }
     }
 
     /// Shows in the status bar which capture hotkeys work.
@@ -663,17 +765,120 @@ impl App {
     // Settings window.
 
     fn show_settings(&mut self) {
+        // Already open in a window of its own: bring that to the front.
+        if self.settings_alone {
+            self.focus_settings = true;
+            self.ctx.request_repaint_of(ViewportId::ROOT);
+            return;
+        }
         self.about = None;
         self.new_image = None;
         self.settings_dialog = Some(SettingsDialog::new(&self.settings, self.layers_visible));
     }
 
-    /// Draws the settings window and applies it when closed with OK.
+    /// "Settings" in the tray menu: with the editor on screen the usual
+    /// modal there, otherwise only the settings window, on its own.
+    fn settings_from_tray(&mut self) {
+        if self.editor_visible {
+            self.present_editor();
+            self.show_settings();
+            return;
+        }
+        if self.capture_busy {
+            return;
+        }
+        if !self.settings_alone {
+            self.settings_dialog = Some(SettingsDialog::new(&self.settings, self.layers_visible));
+            self.settings_alone = true;
+            self.settings_hwnd = None;
+        }
+        self.focus_settings = true;
+        self.ctx.request_repaint_of(ViewportId::ROOT);
+    }
+
+    /// Draws the settings modal in the editor and applies it when closed with OK.
     pub(super) fn settings_window(&mut self, ctx: &egui::Context) {
+        if self.settings_alone {
+            return;
+        }
         let Some(dialog) = self.settings_dialog.as_mut() else {
             return;
         };
-        match dialog.show(ctx, &mut self.icons) {
+        let outcome = dialog.show(ctx, &mut self.icons);
+        self.settings_closed(outcome);
+    }
+
+    /// The settings in a window of their own (see [`Self::settings_from_tray`]).
+    fn settings_viewport(&mut self, ctx: &egui::Context) {
+        if !self.settings_alone {
+            return;
+        }
+        let builder = ViewportBuilder::default()
+            .with_title(SETTINGS_TITLE)
+            .with_inner_size([SETTINGS_WIDTH, 520.0])
+            .with_resizable(false)
+            .with_maximize_button(false)
+            .with_minimize_button(false);
+        let builder = match &self.window_icon {
+            Some(icon) => builder.with_icon(icon.clone()),
+            None => builder,
+        };
+        ctx.show_viewport_immediate(settings_id(), builder, |ui, _| {
+            if self.settings_hwnd.is_none() {
+                self.settings_hwnd = platform::find_thread_window(SETTINGS_TITLE);
+            }
+            if self.focus_settings {
+                match self.settings_hwnd {
+                    Some(hwnd) => {
+                        self.focus_settings = false;
+                        platform::bring_to_foreground(hwnd);
+                    }
+                    None => ui.ctx().request_repaint(),
+                }
+            }
+            if self
+                .settings_dialog
+                .as_ref()
+                .is_some_and(|d| d.recording.is_some())
+            {
+                self.record_shortcut(ui);
+            }
+            let close = ui.input(|i| i.viewport().close_requested());
+            let outcome = egui::CentralPanel::default()
+                .show(ui, |ui| {
+                    let content = ui.vertical(|ui| {
+                        self.settings_dialog
+                            .as_mut()
+                            .map_or(Outcome::Cancel, |d| d.show_in(ui))
+                    });
+                    // The window fits the page shown (the shortcuts are taller).
+                    let height = content.response.rect.max.y + content.response.rect.min.y;
+                    let current = ui.input(|i| i.viewport().inner_rect.map(|r| r.height()));
+                    if current.is_some_and(|h| (h - height).abs() > 1.0) {
+                        ui.ctx()
+                            .send_viewport_cmd(ViewportCommand::InnerSize(egui::vec2(
+                                SETTINGS_WIDTH,
+                                height,
+                            )));
+                    }
+                    content.inner
+                })
+                .inner;
+            self.settings_closed(if close { Outcome::Cancel } else { outcome });
+        });
+        if self.settings_dialog.is_none() {
+            self.settings_alone = false;
+            self.settings_hwnd = None;
+            self.focus_settings = false;
+        }
+    }
+
+    /// Ends the settings window if it was left; applies it with OK.
+    fn settings_closed(&mut self, outcome: Outcome) {
+        let Some(dialog) = self.settings_dialog.as_ref() else {
+            return;
+        };
+        match outcome {
             Outcome::Open => {}
             Outcome::Cancel => self.settings_dialog = None,
             Outcome::Save => {
@@ -745,6 +950,7 @@ impl App {
                 self.ctx.request_repaint_after(since + DRAG_HOVER - now);
             }
         }
+        self.pack_background_tabs();
         if let Some(at) = self.focus_editor_at {
             if now >= at {
                 self.focus_editor_at = None;
@@ -786,8 +992,13 @@ impl App {
                     .send_viewport_cmd_to(editor_id(), ViewportCommand::CancelClose);
                 self.close_to_tray();
             }
-            self.editor_ui(ui);
+            // Behind the tray icon nothing is drawn: the canvas would unpack
+            // and upload the image of the active tab again (see `pack_background_tabs`).
+            if !self.in_tray {
+                self.editor_ui(ui);
+            }
         });
+        self.settings_viewport(&ctx);
         self.overlay.show(&ctx);
         if let Some(result) = self.overlay.take_result() {
             self.region_finished(result);
@@ -1704,8 +1915,8 @@ impl App {
             .set_level(rfd::MessageLevel::Info)
             .set_title("PSD changed in another program")
             .set_description(
-                "The layers of this PSD were changed after it was saved by EasyScreenShot.\n\n\
-                 App shapes: the editable shapes as EasyScreenShot saved them; changes made in \
+                "The layers of this PSD were changed after it was saved by EasyScreenShotMaker.\n\n\
+                 App shapes: the editable shapes as EasyScreenShotMaker saved them; changes made in \
                  the other program are not included.\n\n\
                  PSD layers: the layers as they are now, as movable image layers (not editable as shapes).",
             )
@@ -1832,7 +2043,12 @@ impl App {
         tab.canvas.dirty = true;
         let doc = tab.editor.document();
         if doc.image_revision() != tab.image_revision {
-            tab.image = TiledImage::new(&ctx, "document", doc.image(), textures::PIXELATED);
+            tab.image = Some(TiledImage::new(
+                &ctx,
+                "document",
+                doc.image(),
+                textures::PIXELATED,
+            ));
             tab.image_revision = doc.image_revision();
             // The image size changed (crop or its undo): show it whole again.
             tab.view_request = Some(ViewRequest::Reset);
@@ -2212,11 +2428,7 @@ impl App {
                 ImageStep::Undo => e.next_image_transform(true),
                 ImageStep::Redo => e.next_image_transform(false),
             }?;
-            Some((
-                transform,
-                e.document().image().clone(),
-                e.history_revision(),
-            ))
+            Some((transform, e.document().shared_image(), e.history_revision()))
         });
         let Some(Some((transform, image, revision))) = prepared else {
             return;
@@ -2285,7 +2497,7 @@ impl App {
         let (width, height) = (doc.width(), doc.height());
         // The textures are ready too: shown without uploading the pixels again.
         tab.image_revision = doc.image_revision();
-        tab.image = shown;
+        tab.image = Some(shown);
         tab.canvas.dirty = true;
         // Keep the zoom level; the image may have changed its shape.
         tab.view_request = Some(ViewRequest::Center);
@@ -2444,6 +2656,19 @@ impl App {
     }
 }
 
+impl Drop for App {
+    /// After the graphics device was lost the app is dropped by the panic
+    /// that follows (see [`super::gpu`]): keep the tabs for the restart.
+    fn drop(&mut self) {
+        if !super::gpu::is_lost() {
+            return;
+        }
+        super::gpu::set_in_tray(self.in_tray);
+        let (tabs, active) = self.session_snapshot();
+        session::save(&tabs, active);
+    }
+}
+
 impl eframe::App for App {
     fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.logic();
@@ -2457,6 +2682,11 @@ impl eframe::App for App {
 /// The editor viewport's id.
 pub fn editor_id() -> ViewportId {
     ViewportId::from_hash_of("editor")
+}
+
+/// The id of the settings window opened from the tray icon.
+fn settings_id() -> ViewportId {
+    ViewportId::from_hash_of("settings")
 }
 
 /// Name of the egui font registered for `font`.
