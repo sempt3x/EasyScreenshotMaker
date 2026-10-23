@@ -115,6 +115,7 @@ fn dir() -> PathBuf {
             }
         }
     });
+    dir
 }
 
 /// Replaces the saved session with `tabs` (`active`: index of the shown tab).

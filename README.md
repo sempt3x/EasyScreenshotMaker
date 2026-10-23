@@ -20,6 +20,41 @@ A lightweight screenshot and annotation tool for Windows, written in
 Press `Print`, select an area, mark it up with arrows, text, numbered steps or
 blur, then save it or copy it to the clipboard.
 
+<!-- TODO: replace the placeholders in docs/screenshots/ with real captures
+     (keep the file names, change only the extension in the links below). -->
+<p align="center">
+  <img src="docs/screenshots/demo.svg" alt="Demo: capture a region, annotate it and copy it to the clipboard" width="800">
+</p>
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/editor.svg" alt="The editor: toolbar, tabs, canvas and layers panel" width="800">
+</p>
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/annotations.svg" alt="Annotation tools"><br>
+      <sub>Shapes, text, speech bubbles and numbered steps</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/blur.svg" alt="Blur and pixelate"><br>
+      <sub>Blur or pixelate sensitive content</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/layers.svg" alt="Layers and tabs"><br>
+      <sub>Every shape is a layer; drag shapes between tabs</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/themes.svg" alt="Light and dark theme"><br>
+      <sub>Light, dark or system theme</sub>
+    </td>
+  </tr>
+</table>
+
 ## Features
 
 - **Capture**
