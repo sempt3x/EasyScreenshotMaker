@@ -26,6 +26,28 @@ blur, then save it or copy it to the clipboard.
   <img src="docs/screenshots/demo.svg" alt="Demo: capture a region, annotate it and copy it to the clipboard" width="800">
 </p>
 
+## Features
+
+- **Capture**
+  - Region (on a frozen image of the desktop), full screen (all monitors) or the active window
+  - Global hotkeys that work in every application
+  - Runs in the notification area (tray), can start with Windows
+- **Annotate**
+  - Rectangle, ellipse, X mark, line, arrow, freehand
+  - Text, text boxes, speech bubbles, numbered step labels
+  - Highlighter, blur / pixelate for sensitive content
+  - Color picker, crop, rotate and flip
+  - Unlimited undo / redo
+- **Layers:** every shape is a layer: show/hide, lock, rename, reorder by drag & drop
+- **Tabs:** several images open at once; drag shapes from one tab to another
+- **Files**
+  - Open PNG, JPEG, BMP, GIF, WebP, TIFF and PSD
+  - Save as PNG, JPEG, BMP or PSD. PSD files keep the annotations as editable
+    shapes, so you can reopen them and change them later
+  - Paste and copy images through the clipboard, open files by drag & drop, print
+- **Settings:** light / dark / system theme, start-up options, every keyboard
+  shortcut can be changed
+
 ## Screenshots
 
 <p align="center">
@@ -54,28 +76,6 @@ blur, then save it or copy it to the clipboard.
     </td>
   </tr>
 </table>
-
-## Features
-
-- **Capture**
-  - Region (on a frozen image of the desktop), full screen (all monitors) or the active window
-  - Global hotkeys that work in every application
-  - Runs in the notification area (tray), can start with Windows
-- **Annotate**
-  - Rectangle, ellipse, X mark, line, arrow, freehand
-  - Text, text boxes, speech bubbles, numbered step labels
-  - Highlighter, blur / pixelate for sensitive content
-  - Color picker, crop, rotate and flip
-  - Unlimited undo / redo
-- **Layers:** every shape is a layer: show/hide, lock, rename, reorder by drag & drop
-- **Tabs:** several images open at once; drag shapes from one tab to another
-- **Files**
-  - Open PNG, JPEG, BMP, GIF, WebP, TIFF and PSD
-  - Save as PNG, JPEG, BMP or PSD. PSD files keep the annotations as editable
-    shapes, so you can reopen them and change them later
-  - Paste and copy images through the clipboard, open files by drag & drop, print
-- **Settings:** light / dark / system theme, start-up options, every keyboard
-  shortcut can be changed
 
 ## Usage
 
