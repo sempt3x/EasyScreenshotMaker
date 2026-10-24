@@ -77,35 +77,6 @@ blur, then save it or copy it to the clipboard.
 - **Settings:** light / dark / system theme, start-up options, every keyboard
   shortcut can be changed
 
-## Installation
-
-### Prebuilt binary
-
-Download the latest `EasyScreenShotMaker-<version>-windows-x64.zip` from the
-[Releases](https://github.com/sempt3x/EasyScreenshotMaker/releases) page,
-unpack it and start `easyscreenshot.exe`. The archive also contains the
-license files.
-
-### Build from source
-
-Requirements:
-
-- Windows 10 or 11
-- [Rust](https://rustup.rs/) 1.85 or newer, with the MSVC toolchain
-  (`x86_64-pc-windows-msvc`, which needs the Visual Studio Build Tools)
-
-```sh
-git clone https://github.com/sempt3x/EasyScreenshotMaker.git
-cd EasyScreenshotMaker
-cargo build --release
-```
-
-The program is then at `target\release\easyscreenshot.exe`. It is a single
-file and needs no installer.
-
-> macOS and Linux builds use the `xcap` crate for capturing and should compile,
-> but they are not tested. Windows is the supported platform.
-
 ## Usage
 
 Start `easyscreenshot.exe`. It sits in the notification area and waits for the
@@ -139,6 +110,35 @@ Settings → Keyboard shortcuts.
 Settings and the log file (`app.log`) are stored in `%APPDATA%\EasyScreenShotMaker`. The open tabs kept across restarts are stored in
 `%LOCALAPPDATA%\EasyScreenShotMaker\session`, so they do not travel with a
 roaming profile.
+
+## Installation
+
+### Prebuilt binary
+
+Download the latest `EasyScreenShotMaker-<version>-windows-x64.zip` from the
+[Releases](https://github.com/sempt3x/EasyScreenshotMaker/releases) page,
+unpack it and start `easyscreenshot.exe`. The archive also contains the
+license files.
+
+### Build from source
+
+Requirements:
+
+- Windows 10 or 11
+- [Rust](https://rustup.rs/) 1.85 or newer, with the MSVC toolchain
+  (`x86_64-pc-windows-msvc`, which needs the Visual Studio Build Tools)
+
+```sh
+git clone https://github.com/sempt3x/EasyScreenshotMaker.git
+cd EasyScreenshotMaker
+cargo build --release
+```
+
+The program is then at `target\release\easyscreenshot.exe`. It is a single
+file and needs no installer.
+
+> macOS and Linux builds use the `xcap` crate for capturing and should compile,
+> but they are not tested. Windows is the supported platform.
 
 ## Development
 
