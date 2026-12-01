@@ -4,6 +4,8 @@
 # Local tooling and private notes
 /.claude/
 /docs/*
+# ...except the shortcut list (generated, checked by a test)...
+!/docs/hotkeys.md
 # ...except the screenshots shown in the README (PNG only; the old SVG
 # placeholders stay local).
 !/docs/screenshots/

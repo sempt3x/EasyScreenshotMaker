@@ -100,7 +100,8 @@ The capture opens in the editor. The most important shortcuts there:
 
 Hold `Shift` while drawing for squares, circles and 45° lines. The tooltips in
 the toolbar show every shortcut, and all of them can be changed under
-Settings → Keyboard shortcuts.
+Settings → Keyboard shortcuts. The full list is in
+[docs/hotkeys.md](docs/hotkeys.md).
 
 Settings and the log file (`app.log`) are stored in `%APPDATA%\EasyScreenShotMaker`. The open tabs kept across restarts are stored in
 `%LOCALAPPDATA%\EasyScreenShotMaker\session`, so they do not travel with a
