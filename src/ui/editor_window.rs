@@ -1032,6 +1032,13 @@ impl App {
                 ui.add_space(6.0);
                 ui.label(
                     RichText::new(
+                        "MIT License. Provided \"as is\", without warranty of any kind.",
+                    )
+                    .size(11.0)
+                    .color(theme::weak(ui.visuals())),
+                );
+                ui.label(
+                    RichText::new(
                         "Open-source components and their licenses:\nTHIRD-PARTY-LICENSES.md",
                     )
                     .size(11.0)

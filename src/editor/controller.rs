@@ -1334,7 +1334,7 @@ impl Editor {
             copy.layer.locked = false;
             match &mut copy.layer.custom_name {
                 Some(name) => name.push_str(" copy"),
-                None => copy.layer.copies += 1,
+                None => copy.layer.copies = copy.layer.copies.saturating_add(1),
             }
             copies.push((index + copies.len() + 1, copy));
         }

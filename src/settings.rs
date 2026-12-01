@@ -184,7 +184,16 @@ fn write(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    std::fs::write(path, text)
+    // Through a temporary file: a crash while writing must not leave an
+    // empty settings file behind (all settings would fall back to defaults).
+    let mut temp_name = path.file_name().unwrap_or_default().to_owned();
+    temp_name.push(".part");
+    let temp = path.with_file_name(temp_name);
+    let result = std::fs::write(&temp, text).and_then(|()| std::fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result
 }
 
 #[cfg(test)]

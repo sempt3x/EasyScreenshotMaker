@@ -94,7 +94,8 @@ impl Document {
             .layer_numbers
             .entry(shape.kind.type_name())
             .or_default();
-        *number += 1;
+        // Saturating: the number may come from a file.
+        *number = number.saturating_add(1);
         shape.layer.number = *number;
     }
 

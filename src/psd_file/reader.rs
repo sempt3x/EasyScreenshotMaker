@@ -163,7 +163,7 @@ const COLOR_MODE_RGB: u16 = 3;
 /// crate allocates document-sized buffers without any limit, so a file
 /// claiming a huge size would exhaust the memory, which aborts the process
 /// (`catch_unwind` cannot contain that).
-const MAX_PIXELS: u64 = 512 * 1024 * 1024 / 4;
+pub(crate) const MAX_PIXELS: u64 = 512 * 1024 * 1024 / 4;
 
 /// The fields of the file header we check.
 struct Header {

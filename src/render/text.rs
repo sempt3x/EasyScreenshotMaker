@@ -134,8 +134,11 @@ pub struct LabelRaster {
     pub y: i32,
 }
 
+/// Largest text raster drawn, in pixels (256 MiB of coverage values).
+const MAX_LABEL_PIXELS: u64 = 64 * 1024 * 1024;
+
 /// Rasterizes a label at image resolution. `None` for empty text (or if no
-/// font is installed).
+/// font is installed, or if the text would be too large to draw).
 pub fn render_label(label: &Label) -> Option<LabelRaster> {
     if label.text.trim().is_empty() {
         return None;
@@ -160,6 +163,11 @@ pub fn render_label(label: &Label) -> Option<LabelRaster> {
     let y0 = (oy - margin).floor();
     let width = (layout.width + 2.0 * margin + 2.0).ceil() as u32;
     let height = (layout.height + 2.0 * margin + 2.0).ceil() as u32;
+    // A label this large (e.g. a very long unwrapped line from a crafted
+    // file) would need gigabytes; an allocation failure aborts the process.
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MAX_LABEL_PIXELS {
+        return None;
+    }
 
     let mut coverage = vec![0.0f32; width as usize * height as usize];
     for placed in &layout.glyphs {

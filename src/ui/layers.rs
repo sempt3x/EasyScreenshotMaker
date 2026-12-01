@@ -480,12 +480,14 @@ fn layer_row(
         rename_field(ui, state, row, name_rect, events);
     } else {
         let color = fg.gamma_multiply(if row.visible { 1.0 } else { 0.55 });
-        let galley = ui.painter().layout(
+        // One line, cut off with "…": a wrapped second line would be clipped
+        // by the row height.
+        let mut job = egui::text::LayoutJob::single_section(
             row.name.clone(),
-            egui::FontId::proportional(14.0),
-            color,
-            name_rect.width(),
+            egui::TextFormat::simple(egui::FontId::proportional(14.0), color),
         );
+        job.wrap = egui::text::TextWrapping::truncate_at_width(name_rect.width());
+        let galley = ui.painter().layout_job(job);
         let text_pos = pos2(name_rect.min.x, rect.center().y - galley.size().y / 2.0);
         ui.painter()
             .with_clip_rect(name_rect)

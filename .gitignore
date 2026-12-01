@@ -3,10 +3,21 @@
 
 # Local tooling and private notes
 /.claude/
-/docs/
-AENDERUNG.md
-AENDERUNGEN.md
-AENDERUNGEN_EGUI.md
-AENDERUNGEN_TABS.md
+/docs/*
+# ...except the screenshots shown in the README (PNG only; the old SVG
+# placeholders stay local).
+!/docs/screenshots/
+/docs/screenshots/*
+!/docs/screenshots/*.png
+# Private change notes (AENDERUNG.md, AENDERUNGEN*.md, also in subfolders)
+AENDERUNG*.md
 /.idea/
 /.mcp.json
+*.iml
+
+# OS and editor clutter
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.swp
+.vscode/

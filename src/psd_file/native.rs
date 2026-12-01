@@ -279,12 +279,37 @@ fn xywh(r: &Rect) -> XYWH {
     [r.x, r.y, r.width, r.height]
 }
 
+/// Largest coordinate accepted from a file: far beyond any real document
+/// (the reader caps documents at 30000 px), small enough that no geometry
+/// derived from it overflows.
+const MAX_COORD: f32 = 1.0e6;
+
+/// A coordinate read from a file: NaN and infinities (a JSON number beyond
+/// the `f32` range) become 0, everything else is kept within `MAX_COORD`.
+fn coord(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(-MAX_COORD, MAX_COORD)
+    } else {
+        0.0
+    }
+}
+
 fn point(p: XY) -> Point {
-    Point::new(p[0], p[1])
+    Point::new(coord(p[0]), coord(p[1]))
 }
 
 fn rect(r: XYWH) -> Rect {
-    Rect::new(r[0], r[1], r[2], r[3])
+    Rect::new(coord(r[0]), coord(r[1]), coord(r[2]), coord(r[3]))
+}
+
+/// A style value read from a file, kept within the range the options bar
+/// allows (a huge font size would make the text raster exhaust the memory).
+fn in_range(v: f32, min: f32, max: f32, default: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min, max)
+    } else {
+        default
+    }
 }
 
 fn to_native(shape: &Shape) -> NativeShape {
@@ -424,13 +449,15 @@ fn from_native_style(s: &NativeStyle) -> Style {
     obfuscation.mode = mode;
     Style {
         stroke: color(&s.stroke, defaults.stroke),
-        stroke_width: s.stroke_width,
+        // Generous bounds around what the options bar sets (1–60, 0–100,
+        // 6–200), so files from other versions keep their values.
+        stroke_width: in_range(s.stroke_width, 0.0, 500.0, defaults.stroke_width),
         fill: s.fill.as_deref().map(|hex| color(hex, Color::WHITE)),
-        opacity: s.opacity.clamp(0.0, 1.0),
-        corner_radius: s.corner_radius,
+        opacity: in_range(s.opacity, 0.0, 1.0, defaults.opacity),
+        corner_radius: in_range(s.corner_radius, 0.0, 1000.0, defaults.corner_radius),
         font: Font {
             family: s.font_family.clone(),
-            size: s.font_size,
+            size: in_range(s.font_size, 1.0, 500.0, defaults.font.size),
             bold: s.bold,
             italic: s.italic,
         },

@@ -20,10 +20,8 @@ A lightweight screenshot and annotation tool for Windows, written in
 Press `Print`, select an area, mark it up with arrows, text, numbered steps or
 blur, then save it or copy it to the clipboard.
 
-<!-- TODO: replace the placeholders in docs/screenshots/ with real captures
-     (keep the file names, change only the extension in the links below). -->
 <p align="center">
-  <img src="docs/screenshots/demo.svg" alt="Demo: capture a region, annotate it and copy it to the clipboard" width="800">
+  <img src="docs/screenshots/annotated.png" alt="A screenshot annotated with EasyScreenShotMaker: blurred API key, highlight, rectangle, ellipse, speech bubble and numbered steps" width="787">
 </p>
 
 ## Features
@@ -51,28 +49,25 @@ blur, then save it or copy it to the clipboard.
 ## Screenshots
 
 <p align="center">
-  <img src="docs/screenshots/editor.svg" alt="The editor: toolbar, tabs, canvas and layers panel" width="800">
+  <img src="docs/screenshots/editor.png" alt="The editor: toolbar, tools, tabs, canvas and layers panel" width="800"><br>
+  <sub>The editor (dark theme): tools on the left, tabs above the canvas, every shape a layer on the right</sub>
 </p>
 
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="docs/screenshots/annotations.svg" alt="Annotation tools"><br>
-      <sub>Shapes, text, speech bubbles and numbered steps</sub>
+      <img src="docs/screenshots/options-bar.png" alt="A selected speech bubble with its options bar"><br>
+      <sub>Select a shape to change its color, border, font and opacity</sub>
     </td>
     <td align="center" width="50%">
-      <img src="docs/screenshots/blur.svg" alt="Blur and pixelate"><br>
-      <sub>Blur or pixelate sensitive content</sub>
+      <img src="docs/screenshots/light-theme.png" alt="The editor in the light theme"><br>
+      <sub>Light, dark or system theme</sub>
     </td>
   </tr>
   <tr>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/layers.svg" alt="Layers and tabs"><br>
-      <sub>Every shape is a layer; drag shapes between tabs</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="docs/screenshots/themes.svg" alt="Light and dark theme"><br>
-      <sub>Light, dark or system theme</sub>
+    <td align="center" colspan="2">
+      <img src="docs/screenshots/settings.png" alt="Settings: keyboard shortcuts" width="460"><br>
+      <sub>Every keyboard shortcut can be changed</sub>
     </td>
   </tr>
 </table>
@@ -149,10 +144,12 @@ cargo test           # unit and integration tests
 
 ### Releases
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). Pushing
-a version tag builds the Windows binary, packs it together with `LICENSE`,
+Every push to `main` and every pull request is built and tested by
+`.github/workflows/ci.yml`. Releases are built by
+`.github/workflows/release.yml`: pushing a version tag runs the tests, builds
+the Windows binary, packs it together with `LICENSE`,
 `THIRD-PARTY-LICENSES.md` and `README.md` into a zip and publishes it as a
-GitHub release:
+GitHub release together with a SHA-256 checksum file:
 
 ```sh
 git tag v0.1.0
@@ -162,6 +159,34 @@ git push origin v0.1.0
 The UI code lives in `src/ui/`; everything else (editor model, capture,
 rendering, PSD reading and writing) is independent of the UI and testable
 without a window.
+
+## Security
+
+Please report security problems privately, see [SECURITY.md](SECURITY.md).
+
+## Disclaimer
+
+EasyScreenShotMaker is provided **"as is", without warranty of any kind**,
+express or implied. Use it at your own risk. The authors are not liable for
+any damage or loss of data resulting from its use (see the [LICENSE](LICENSE)
+for the full terms).
+
+- **Blur and pixelate are not a guarantee of privacy.** Depending on the
+  strength used, blurred or pixelated text can sometimes be reconstructed.
+  For passwords, keys and other secrets, cover the area with a filled
+  rectangle, or crop it away, before you share an image. In a saved PSD file
+  the annotations stay editable, so the original pixels under a blur are
+  still in the file: share an exported PNG or JPEG instead.
+- **Open tabs are kept on disk.** With "Reopen the open images at the next
+  start" enabled, the open images, including the original pixels under
+  blurred areas, are written to `%LOCALAPPDATA%\EasyScreenShotMaker\session`
+  whenever the program quits or goes to the notification area. Turn the
+  option off in the settings if you do not want that.
+- **Screenshots may contain content of third parties.** You are responsible
+  for respecting copyrights and the privacy of others when capturing and
+  sharing screenshots.
+- Windows is a trademark of Microsoft Corporation. This project is not
+  affiliated with or endorsed by Microsoft or Anthropic.
 
 ## License
 

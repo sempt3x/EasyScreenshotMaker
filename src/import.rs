@@ -90,6 +90,12 @@ pub fn decode(bytes: &[u8]) -> Result<RgbaImage, LoadError> {
         return Err(LoadError::Unsupported);
     }
     let mut decoder = reader.into_decoder().map_err(map_image_error)?;
+    // The decoder's own limit only covers its native buffer: a small
+    // grayscale file can still need gigabytes once converted to RGBA.
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > psd_file::reader::MAX_PIXELS {
+        return Err(LoadError::Unsupported);
+    }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     let mut image = DynamicImage::from_decoder(decoder).map_err(map_image_error)?;
     image.apply_orientation(orientation);
